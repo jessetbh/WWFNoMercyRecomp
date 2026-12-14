@@ -1,8 +1,8 @@
 # Building Guide
 
 **Building is NOT required to play** — download a release zip instead (see the
-README). This guide is for contributors building from source on Windows (the beta
-is Windows-only; CI in `.github/workflows/validate.yml` runs these exact steps).
+README). This guide covers the supported Windows build and the experimental native
+macOS build. CI in `.github/workflows/validate.yml` currently covers Windows only.
 
 The pipeline has two halves:
 
@@ -11,13 +11,15 @@ The pipeline has two halves:
    more of them than its sisters), and `RSPRecomp` to generate the
    audio-microcode CPU translation.
 2. **Port build** — compile the generated C plus the runtime stack
-   (ultramodern + librecomp + RecompFrontend + RT64) with **clang-cl** into
-   `NoMercyRecompiled.exe`.
+   (ultramodern + librecomp + RecompFrontend + RT64) into the Windows executable or
+   macOS app bundle.
 
 Like its sisters Revenge and VPW64, there is no `patches/` pipeline yet, so no
 MIPS-capable clang or GNU make is needed — the toolchain list is short.
 
 ## 1. Prerequisites
+
+### Windows
 
 - **Git**
 - **VS Build Tools 2022** with clang-cl, CMake, and Ninja (needs UAC):
@@ -31,6 +33,16 @@ MIPS-capable clang or GNU make is needed — the toolchain list is short.
 - **Python 3** — the post-regen fixup scripts in §4 require it (unlike the
   sisters, it is not optional here). A splat venv is only needed for
   regenerating symbols (§7).
+
+### macOS (experimental; Apple Silicon)
+
+- **Full Xcode**, not only the Command Line Tools. RT64 compiles Metal shaders using
+  `xcrun metal` and `xcrun metallib`.
+- **Homebrew** packages: `cmake` and `sdl2-compat` (`brew install cmake sdl2-compat`).
+- **Git** and **Python 3**.
+
+The app uses RT64's Metal backend. Achievements and conversion-pack music are
+currently Windows-only.
 
 ## 2. Clone
 
@@ -59,6 +71,7 @@ root — SHA1 `91CEE3D096F4A76644D8B35B9AEAD6448909ABD1`, big-endian. Earlier US
 revisions (V1.0/V1.1) and other regions will not work. It is used only by the
 recompiler steps below; at runtime the launcher asks for (and remembers) a ROM
 on first start. The code is not compressed, so there is no decompression step.
+Alternatively, update `rom_file_path` in `nomercy.toml` to the ROM's filename.
 
 ## 4. Build N64Recomp + RSPRecomp, then recompile
 
@@ -114,6 +127,31 @@ python tools\audit_coresidency.py          # cross-overlay static-bind sweep;
 .\RSPRecomp.exe rsp\nomercy_audio.toml        # -> rsp/nomercy_audio.cpp
 ```
 
+On macOS, use the same pinned source and targets, with native executable names:
+
+```sh
+git clone --recurse-submodules https://github.com/N64Recomp/N64Recomp.git N64RecompSource
+git -C N64RecompSource checkout ffb39cdad1da5de07eaaa48bd1db4a89a7986771
+git -C N64RecompSource submodule update --init --recursive
+cmake -S N64RecompSource -B N64RecompSource/build -DCMAKE_BUILD_TYPE=Release
+cmake --build N64RecompSource/build --target N64RecompCLI RSPRecomp
+cp N64RecompSource/build/N64Recomp .
+cp N64RecompSource/build/RSPRecomp .
+python3 tools/recomp_loop.py
+python3 tools/fix_stumps.py
+python3 tools/fix_switches.py
+python3 tools/fix_jraddend.py
+python3 tools/fix_backbranches.py
+python3 tools/fix_selfentry.py
+python3 tools/readd_hand_edits.py
+python3 tools/audit_coresidency.py
+./RSPRecomp rsp/nomercy_audio.toml
+python3 tools/romhack/list_repaired_functions.py
+```
+
+`tools/recomp_loop.py` handles IDO shared-tail errors and retries generation when
+needed. Every step after it is mandatory, just as on Windows.
+
 If the regeneration changed the set of `RecompiledFuncs/funcs_*.c` files,
 re-run the CMake **configure** step (§5) before building — the file list is
 captured at configure time.
@@ -137,12 +175,33 @@ Build types: `Release` is the shipping configuration (windowed app; stdio goes t
 `%LOCALAPPDATA%\NoMercyRecompiled\NoMercyRecompiled.log`, or launch with
 `--show-console`); `Debug` keeps the console.
 
+### macOS
+
+After installing full Xcode and generating the game sources in §4, configure and
+build the native app bundle:
+
+```sh
+python3 tools/apply_macos_patches.py
+cmake -S . -B build-macos -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake --build build-macos --target NoMercyRecompiled
+```
+
+The patch script applies repository-maintained Apple compatibility fixes to the
+pinned runtime submodules. It is safe to run more than once and stops if a
+submodule revision or its local changes conflict with the patches.
+
 ## 6. Run
 
 Double-click `NoMercyRecompiled.exe`. First run: **Load ROM** → pick your ROM →
 it is validated and stored → **Start Game**. Saves and config live in
 `%LOCALAPPDATA%\NoMercyRecompiled\` (create an empty `portable.txt` next to the
 exe for a portable install).
+
+On macOS, launch `build-macos/NoMercyRecompiled.app` (for example, with
+`open build-macos/NoMercyRecompiled.app`). On first run, choose the ROM in the
+picker. App data is stored in
+`~/Library/Application Support/NoMercyRecompiled/`. Intel Macs are not yet
+validated.
 
 Dev conveniences:
 
@@ -188,3 +247,8 @@ with a wrapped offset silently hijacks the overlay function lookup).
 `lib/`: commit on that repo's `wcw` branch, push to the fork, and bump the
 submodule pin here **and in the sisters**. The diff-vs-upstream record
 (`lib-patches/`) is maintained in the World Tour repo.
+
+The experimental macOS build is an exception: its Apple compatibility changes are
+maintained as patches in `tools/macos_dependency_patches/` and applied by
+`tools/apply_macos_patches.py`. Do not commit those applied edits or change the
+submodule pins for them.

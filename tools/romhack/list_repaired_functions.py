@@ -28,7 +28,7 @@ def bodies(folder):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--toml', default=None, help='recompiler config (default: the *.toml at the repo root that writes RecompiledFuncs)')
-    ap.add_argument('--recompiler', default='N64Recomp.exe')
+    ap.add_argument('--recompiler', default='N64Recomp.exe' if os.name == 'nt' else 'N64Recomp')
     args = ap.parse_args()
 
     # The game's config is the one that writes RecompiledFuncs (World Tour also has patches.toml).

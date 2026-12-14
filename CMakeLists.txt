@@ -5,6 +5,9 @@
 #   cmake --build build-msvc --target NoMercyRecompiled
 cmake_minimum_required(VERSION 3.20)
 project(NoMercyRecompiled LANGUAGES C CXX)
+if (APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +39,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 set(NMR ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime)
 set(RT64DIR ${CMAKE_SOURCE_DIR}/lib/rt64)
+
+# RT64 finds SDL2 in its own directory scope; the frontend and game also need
+# the package's include paths and imported target.
+if (APPLE)
+    find_package(SDL2 REQUIRED CONFIG)
+endif()
 
 # --- RT64 (renderer) ---
 set(RT64_STATIC TRUE)
@@ -113,6 +122,14 @@ set(DXC_GS_OPTS "${DXC_COMMON_OPTS}" "-E" "GSMain" "-T gs_6_0")
 set(DXC_RT_OPTS "${DXC_COMMON_OPTS}" "-D" "RT_SHADER" "-T" "lib_6_3" "-fspv-target-env=vulkan1.1spirv1.4" "-fspv-extension=SPV_KHR_ray_tracing" "-fspv-extension=SPV_EXT_descriptor_indexing")
 if (WIN32)
     set(DXC "${RT64DIR}/src/contrib/dxc/bin/x64/dxc.exe")
+elseif (APPLE)
+    if (CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+        set(DXC "DYLD_LIBRARY_PATH=${RT64DIR}/src/contrib/dxc/lib/arm64" "${RT64DIR}/src/contrib/dxc/bin/arm64/dxc-macos")
+    else()
+        find_library(ZLIB_LIBRARY NAMES z REQUIRED)
+        get_filename_component(ZLIB_PATH ${ZLIB_LIBRARY} DIRECTORY)
+        set(DXC "DYLD_LIBRARY_PATH=${RT64DIR}/src/contrib/dxc/lib/x64:${ZLIB_PATH}" "${RT64DIR}/src/contrib/dxc/bin/x64/dxc-macos")
+    endif()
 endif()
 
 # --- SDL2 (recompui/recompinput expect sdl2_SOURCE_DIR on Windows) ---
@@ -130,7 +147,15 @@ set(RECOMP_FRONTEND_RT64_PATH ${RT64DIR})
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/RecompFrontend)
 
 # --- Main executable ---
-add_executable(NoMercyRecompiled)
+if (APPLE)
+    add_executable(NoMercyRecompiled MACOSX_BUNDLE)
+    set_target_properties(NoMercyRecompiled PROPERTIES
+        MACOSX_BUNDLE_BUNDLE_NAME "WWF No Mercy: Recompiled"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.jessetbh.nomercyrecompiled"
+    )
+else()
+    add_executable(NoMercyRecompiled)
+endif()
 
 # [wcw fullconv] aki-roadmap#322: the music-pack decisions (src/main/music_policy.h), built and run before the game
 # links (a failing test fails the build, like the lib forks' suites); reruns only when the test binary changes.
@@ -242,15 +267,30 @@ if (WIN32)
         # CRT filter presets + slang shaders (rt64 [wcw crt]).
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${RT64DIR}/src/contrib/crt" "$<TARGET_FILE_DIR:NoMercyRecompiled>/crt")
+elseif (APPLE)
+    target_include_directories(recompui PRIVATE ${SDL2_INCLUDE_DIRS})
+    target_include_directories(recompinput PRIVATE ${SDL2_INCLUDE_DIRS})
+    target_link_libraries(NoMercyRecompiled PRIVATE SDL2::SDL2)
 endif()
 
-# Copy the runtime UI assets and SDL controller db next to the exe so a fresh build runs
-# from the build dir (recompui loads ./assets relative to the program dir).
-add_custom_command(TARGET NoMercyRecompiled POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:NoMercyRecompiled>/assets"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/recompcontrollerdb.txt" "$<TARGET_FILE_DIR:NoMercyRecompiled>")
+if (APPLE)
+    set(MACOS_RESOURCES_DIR "$<TARGET_BUNDLE_DIR:NoMercyRecompiled>/Contents/Resources")
+    add_custom_command(TARGET NoMercyRecompiled POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets" "${MACOS_RESOURCES_DIR}/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/recompcontrollerdb.txt" "${MACOS_RESOURCES_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${RT64DIR}/src/contrib/crt" "${MACOS_RESOURCES_DIR}/crt")
+else()
+    # Copy the runtime UI assets and SDL controller db next to the exe so a fresh build runs
+    # from the build dir (recompui loads ./assets relative to the program dir).
+    add_custom_command(TARGET NoMercyRecompiled POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:NoMercyRecompiled>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/recompcontrollerdb.txt" "$<TARGET_FILE_DIR:NoMercyRecompiled>")
+endif()
 
 # PatchesLib MUST come before RecompiledFuncs: patched functions share their C symbol
 # name with the base recompiled copies, and the patch takes effect by winning static-lib

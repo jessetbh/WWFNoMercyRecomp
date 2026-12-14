@@ -1,0 +1,2 @@
+# Unified diff context lines contain a leading space by design.
+tools/macos_dependency_patches/*.patch -whitespace

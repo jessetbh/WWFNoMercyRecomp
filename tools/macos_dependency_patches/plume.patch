@@ -1,0 +1,100 @@
+diff --git a/plume_metal.cpp b/plume_metal.cpp
+index 08da721..033cd72 100644
+--- a/plume_metal.cpp
++++ b/plume_metal.cpp
+@@ -1196,8 +1196,6 @@ namespace plume {
+         // Create texture with configured descriptor and alignment
+         MTL::TextureDescriptor *descriptor = MTL::TextureDescriptor::textureBufferDescriptor(pixelFormat, width, options, usage);
+         this->texture = buffer->mtl->newTexture(descriptor, 0, bytesPerRow);
+-
+-        descriptor->release();
+     }
+ 
+     MetalBufferFormattedView::~MetalBufferFormattedView() {
+@@ -2256,7 +2254,10 @@ namespace plume {
+     void MetalCommandList::begin() {
+         assert(mtl == nullptr);
+         startedEncoding = false;
++        NS::AutoreleasePool *releasePool = NS::AutoreleasePool::alloc()->init();
+         mtl = queue->mtl->commandBufferWithUnretainedReferences();
++        mtl->retain();
++        releasePool->release();
+         mtl->setLabel(MTLSTR("RT64 Command List"));
+ 
+         // Reset fence waits and updates for new command list.
+@@ -3325,7 +3326,6 @@ namespace plume {
+             barrierUpdate(MetalBarrierStage::COMPUTE, activeComputeEncoder);
+             activeComputeEncoder->updateFence(timestampQueryFence);
+             activeComputeEncoder->endEncoding();
+-            activeComputeEncoder->release();
+             activeComputeEncoder = nullptr;
+             currentEncoderDescriptorSets.clear();
+ 
+@@ -3536,7 +3536,6 @@ namespace plume {
+             barrierUpdate(MetalBarrierStage::GRAPHICS, activeRenderEncoder);
+             activeRenderEncoder->updateFence(timestampQueryFence, MTL::RenderStageVertex | MTL::RenderStageFragment);
+             activeRenderEncoder->endEncoding();
+-            activeRenderEncoder->release();
+             activeRenderEncoder = nullptr;
+             currentEncoderDescriptorSets.clear();
+ 
+@@ -3567,7 +3566,6 @@ namespace plume {
+             barrierUpdate(MetalBarrierStage::COPY, activeBlitEncoder);
+             activeBlitEncoder->updateFence(timestampQueryFence);
+             activeBlitEncoder->endEncoding();
+-            activeBlitEncoder->release();
+             activeBlitEncoder = nullptr;
+         }
+     }
+@@ -3594,7 +3592,6 @@ namespace plume {
+             barrierUpdate(MetalBarrierStage::COPY, activeResolveComputeEncoder);
+             activeResolveComputeEncoder->updateFence(timestampQueryFence);
+             activeResolveComputeEncoder->endEncoding();
+-            activeResolveComputeEncoder->release();
+             activeResolveComputeEncoder = nullptr;
+         }
+     }
+@@ -3689,17 +3686,22 @@ namespace plume {
+         assert(commandLists != nullptr);
+         assert(commandListCount > 0);
+ 
+-        // Create a new command buffer to encode the wait semaphores into
+-        MTL::CommandBuffer* cmdBuffer = mtl->commandBufferWithUnretainedReferences();
+-        cmdBuffer->setLabel(MTLSTR("Wait Command Buffer"));
+-        cmdBuffer->enqueue();
++        if (waitSemaphoreCount > 0) {
++            NS::AutoreleasePool *releasePool = NS::AutoreleasePool::alloc()->init();
+ 
+-        for (uint32_t i = 0; i < waitSemaphoreCount; i++) {
+-            MetalCommandSemaphore *interfaceSemaphore = static_cast<MetalCommandSemaphore *>(waitSemaphores[i]);
+-            cmdBuffer->encodeWait(interfaceSemaphore->mtl, interfaceSemaphore->mtlEventValue++);
+-        }
++            // Create a new command buffer to encode the wait semaphores into
++            MTL::CommandBuffer* cmdBuffer = mtl->commandBufferWithUnretainedReferences();
++            cmdBuffer->setLabel(MTLSTR("Wait Command Buffer"));
++            cmdBuffer->enqueue();
++
++            for (uint32_t i = 0; i < waitSemaphoreCount; i++) {
++                MetalCommandSemaphore *interfaceSemaphore = static_cast<MetalCommandSemaphore *>(waitSemaphores[i]);
++                cmdBuffer->encodeWait(interfaceSemaphore->mtl, interfaceSemaphore->mtlEventValue++);
++            }
+ 
+-        cmdBuffer->commit();
++            cmdBuffer->commit();
++            releasePool->release();
++        }
+ 
+         // Commit all command lists except the last one
+ 
+diff --git a/plume_metal.h b/plume_metal.h
+index 76e4e71..f673096 100644
+--- a/plume_metal.h
++++ b/plume_metal.h
+@@ -10,6 +10,7 @@
+ #include <set>
+ #include <unordered_set>
+ 
++#include <Foundation/Foundation.hpp>
+ #include "plume_render_interface.h"
+ #include "plume_apple.h"
+ 

@@ -1,0 +1,81 @@
+diff --git a/librecomp/src/mods.cpp b/librecomp/src/mods.cpp
+index 9b7acda..1228b5f 100644
+--- a/librecomp/src/mods.cpp
++++ b/librecomp/src/mods.cpp
+@@ -225,6 +225,10 @@ void protect(void* target_func, uint64_t old_flags) {
+ #  include <unistd.h>
+ #  include <dlfcn.h>
+ #  include <sys/mman.h>
++#  if defined(__APPLE__)
++#    include <mach/mach.h>
++#    include <mach/mach_vm.h>
++#  endif
+ 
+ class recomp::mods::DynamicLibrary {
+ public:
+@@ -289,9 +293,18 @@ void unprotect(void* target_func, uint64_t* old_flags) {
+     int page_size = getpagesize();
+     page_start = (page_start / page_size) * page_size;
+ 
+-    int result = mprotect((void*)page_start, page_size, PROT_READ | PROT_WRITE);
+     *old_flags = 0;
++#if defined(__APPLE__)
++    kern_return_t result = mach_vm_protect(mach_task_self(), page_start, page_size, FALSE,
++        VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
++    if (result != KERN_SUCCESS) {
++        fprintf(stderr, "Failed to make game code writable (Mach error %d)\n", result);
++        abort();
++    }
++#else
++    int result = mprotect((void*)page_start, page_size, PROT_READ | PROT_WRITE);
+     (void)result;
++#endif
+ }
+ 
+ void protect(void* target_func, uint64_t old_flags) {
+@@ -300,8 +313,17 @@ void protect(void* target_func, uint64_t old_flags) {
+     int page_size = getpagesize();
+     page_start = (page_start / page_size) * page_size;
+ 
++#if defined(__APPLE__)
++    kern_return_t result = mach_vm_protect(mach_task_self(), page_start, page_size, FALSE,
++        VM_PROT_READ | VM_PROT_EXECUTE);
++    if (result != KERN_SUCCESS) {
++        fprintf(stderr, "Failed to restore game code protection (Mach error %d)\n", result);
++        abort();
++    }
++#else
+     int result = mprotect((void*)page_start, page_size, PROT_READ | PROT_EXEC);
+     (void)result;
++#endif
+ }
+ #endif
+ 
+@@ -2258,7 +2280,11 @@ std::unique_ptr<recomp::mods::LiveRecompilerCodeHandle> apply_regenlist(Regenera
+ 
+     // [wcw fullconv] The port's entry prologues go with the static functions they belong to (aki-roadmap#76).
+     if (!entry_prologue_of.empty()) {
+-        std::vector<const void*> replaced(regenlist.func_ptrs.begin(), regenlist.func_ptrs.end());
++        std::vector<const void*> replaced;
++        replaced.reserve(regenlist.func_ptrs.size());
++        for (recomp_func_t* func : regenlist.func_ptrs) {
++            replaced.push_back(reinterpret_cast<const void*>(func));
++        }
+         const size_t kept = entry_prologues::add_to_entry_hooks(replaced, entry_prologue_of, regenlist.entry_func_hooks);
+         if (kept != 0) {
+             fprintf(stderr, "[live recompiler] %zu regenerated function(s) keep the port's entry prologue\n", kept);
+diff --git a/librecomp/src/save_backups.cpp b/librecomp/src/save_backups.cpp
+index 0751323..f79e255 100644
+--- a/librecomp/src/save_backups.cpp
++++ b/librecomp/src/save_backups.cpp
+@@ -118,7 +118,9 @@ namespace recomp {
+                 return std::nullopt;
+             }
+ 
+-            const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(ftime);
++            const auto file_now = std::filesystem::file_time_type::clock::now();
++            const auto age = std::chrono::duration_cast<std::chrono::system_clock::duration>(ftime - file_now);
++            const auto sys = std::chrono::system_clock::now() + age;
+             return from_time_t(std::chrono::system_clock::to_time_t(sys));
+         }
+ 

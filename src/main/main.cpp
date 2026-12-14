@@ -19,6 +19,9 @@
 #define SDL_MAIN_HANDLED
 #include "SDL.h"
 #include "SDL_syswm.h"
+#ifdef __APPLE__
+#include "SDL_metal.h"
+#endif
 #include "nfd.h"
 
 #include "ultramodern/ultra64.h"
@@ -214,6 +217,9 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 #if defined(RT64_SDL_WINDOW_VULKAN)
     flags |= SDL_WINDOW_VULKAN;
 #endif
+#if defined(__APPLE__)
+    flags |= SDL_WINDOW_METAL;
+#endif
     window = SDL_CreateWindow("WWF No Mercy: Recompiled",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 960, flags);
     if (window == nullptr) {
@@ -221,9 +227,25 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     }
     SDL_SysWMinfo wmInfo;
     SDL_VERSION(&wmInfo.version);
+#if defined(__APPLE__)
+    if (!SDL_GetWindowWMInfo(window, &wmInfo)) {
+        exit_error("Failed to get the Cocoa window handle: %s\n", SDL_GetError());
+    }
+#else
     SDL_GetWindowWMInfo(window, &wmInfo);
+#endif
 #if defined(_WIN32)
     return ultramodern::renderer::WindowHandle{ wmInfo.info.win.window, GetCurrentThreadId() };
+#elif defined(__APPLE__)
+    static SDL_MetalView metal_view = SDL_Metal_CreateView(window);
+    if (metal_view == nullptr) {
+        exit_error("Failed to create Metal view: %s\n", SDL_GetError());
+    }
+    void* metal_layer = SDL_Metal_GetLayer(metal_view);
+    if (metal_layer == nullptr) {
+        exit_error("Failed to get the Metal layer: %s\n", SDL_GetError());
+    }
+    return ultramodern::renderer::WindowHandle{ wmInfo.info.cocoa.window, metal_layer };
 #else
     return ultramodern::renderer::WindowHandle{ window };
 #endif

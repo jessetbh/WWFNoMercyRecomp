@@ -9,6 +9,7 @@ Mirrors Revenge's recomp-loop scripts. Stops on success or an unrecognized error
 import re, subprocess, sys, os
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+recompiler = ".\\N64Recomp.exe" if os.name == "nt" else "./N64Recomp"
 BRANCH_RE = re.compile(r"Unhandled branch in (\S+) at 0x[0-9A-Fa-f]+ to 0x([0-9A-Fa-f]+)")
 INSN_RE = re.compile(r"Unhandled instruction|Unsupported instruction")
 ERROR_FUNC_RE = re.compile(r"Error recompiling (\S+)")
@@ -24,7 +25,7 @@ def load_funcs():
     return out
 
 for it in range(1, 200):
-    r = subprocess.run([".\\N64Recomp.exe", "nomercy.toml"], capture_output=True, text=True)
+    r = subprocess.run([recompiler, "nomercy.toml"], capture_output=True, text=True)
     out = r.stdout + r.stderr
     if r.returncode == 0:
         print(f"iteration {it}: SUCCESS")

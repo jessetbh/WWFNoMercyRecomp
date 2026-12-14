@@ -42,12 +42,13 @@ sequel, so that project is this one's closest reference.
 
 ## System Requirements
 
-Currently a **Windows** build is targeted; other operating systems may be supported
-later.
+The released build currently targets **Windows**. An experimental native **macOS**
+build can be built from source on Apple Silicon; it is not yet covered by CI or
+distributed as a release.
 
-A GPU supporting Direct3D 12.0 (Shader Model 6) or Vulkan 1.2 is required. A CPU
-supporting the SSE4.1 instruction set is also required (Intel Core 2 Penryn series or
-AMD Bulldozer and newer).
+The Windows build requires a GPU supporting Direct3D 12.0 (Shader Model 6) or Vulkan
+1.2. The macOS build uses Metal. A CPU supporting SSE4.1 is required on x86-64; Apple
+Silicon is supported through its native ARM64 path.
 
 ## Features
 
@@ -117,6 +118,7 @@ which shipped the infamous save-erasure bug) and other regions are **not** accep
 #### Where is the savefile stored?
 
 - Windows: `%LOCALAPPDATA%\NoMercyRecompiled\saves\`
+- macOS: `~/Library/Application Support/NoMercyRecompiled/saves/`
 
 No Mercy saves everything — game progress, unlocks ("SmackDown Mall" purchases), and
 created wrestlers — to the cartridge's flash memory; the port persists that flash
@@ -125,8 +127,9 @@ in the same app folder.
 
 #### Can you run this project as a portable application?
 
-Yes — place a file named `portable.txt` in the same folder as the executable and
-saves, config files, and the stored ROM will be kept next to the executable instead.
+Yes — place a file named `portable.txt` next to the executable (or next to the
+`.app` bundle on macOS) and saves, config files, and the stored ROM will be kept
+there instead.
 
 #### Can I mod the game?
 
